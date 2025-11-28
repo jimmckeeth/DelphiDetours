@@ -65,12 +65,36 @@ uses
   CPUID,
   InstDecode;
 
+
 type
+  /// <summary>
+  ///   Exception raised for errors within the DDetours library.
+  /// </summary>
   InterceptException = Exception;
-  TTransactionOption = (toSuspendThread);
+  /// <summary>
+  ///   Options for transaction control.
+  /// </summary>
+  TTransactionOption = (
+    /// <summary>
+    ///   Suspends all other threads in the process during the transaction to ensure atomicity.
+    /// </summary>
+    toSuspendThread
+  );
   TTransactionOptions = set of TTransactionOption;
 
-  TInterceptOption = (ioForceLoad, ioRecursive);
+  /// <summary>
+  ///   Options for creating an intercept (hook).
+  /// </summary>
+  TInterceptOption = (
+    /// <summary>
+    ///   If the target method is specified by module and name, forces the module to be loaded if it is not already.
+    /// </summary>
+    ioForceLoad,
+    /// <summary>
+    ///   Allows the hook to be called recursively. Use EnterRecursiveSection and ExitRecursiveSection inside the detour to manage recursion.
+    /// </summary>
+    ioRecursive
+  );
   TInterceptOptions = set of TInterceptOption;
 
 const
@@ -81,65 +105,226 @@ const
   SErrorInvalidTType = '<T> must be a method';
 
   { ========================================= DDetours Interface ========================================= }
+  /// <summary>
+  ///   Creates a hook for a target procedure.
+  /// </summary>
+  /// <param name="TargetProc">A pointer to the beginning of the target procedure to be hooked.</param>
+  /// <param name="InterceptProc">A pointer to the detour procedure that will intercept calls to the target.</param>
+  /// <param name="Param">An optional user-defined pointer that can be retrieved in the detour via GetTrampolineParam.</param>
+  /// <param name="Options">A set of options for the interception.</param>
+  /// <returns>A pointer to the trampoline function, which can be used to call the original target procedure.</returns>
+  /// <remarks>
+  ///   The signatures of the TargetProc and InterceptProc must match exactly, including the calling convention.
+  /// </remarks>
 function InterceptCreate(const TargetProc, InterceptProc: Pointer; const Param: Pointer = nil; const Options: TInterceptOptions = DefaultInterceptOptions)
   : Pointer; overload;
+  /// <summary>
+  ///   Creates a hook for an interface method by its index.
+  /// </summary>
+  /// <param name="TargetInterface">The interface instance whose method is to be hooked.</param>
+  /// <param name="MethodIndex">The index of the method in the interface's virtual method table (VMT).</param>
+  /// <param name="InterceptProc">A pointer to the detour procedure.</param>
+  /// <param name="Param">An optional user-defined pointer.</param>
+  /// <param name="Options">A set of options for the interception.</param>
+  /// <returns>A pointer to the trampoline function.</returns>
 function InterceptCreate(const TargetInterface; MethodIndex: Integer; const InterceptProc: Pointer; const Param: Pointer = nil;
   const Options: TInterceptOptions = DefaultInterceptOptions): Pointer; overload;
+  /// <summary>
+  ///   Creates a hook for a function exported by a module.
+  /// </summary>
+  /// <param name="Module">The name of the module (e.g., 'kernel32.dll') exporting the function.</param>
+  /// <param name="MethodName">The name of the function to hook.</param>
+  /// <param name="InterceptProc">A pointer to the detour procedure.</param>
+  /// <param name="Param">An optional user-defined pointer.</param>
+  /// <param name="Options">A set of options for the interception. Use ioForceLoad to load the module if not present.</param>
+  /// <returns>A pointer to the trampoline function.</returns>
 function InterceptCreate(const Module, MethodName: String; const InterceptProc: Pointer; const Param: Pointer = nil;
   const Options: TInterceptOptions = DefaultInterceptOptions): Pointer; overload;
+  /// <summary>
+  ///   Creates a hook for a target procedure and returns the trampoline via a var parameter.
+  /// </summary>
+  /// <param name="TargetProc">A pointer to the beginning of the target procedure to be hooked.</param>
+  /// <param name="InterceptProc">A pointer to the detour procedure.</param>
+  /// <param name="TrampoLine">A variable that will receive the pointer to the trampoline function.</param>
+  /// <param name="Param">An optional user-defined pointer.</param>
+  /// <param name="Options">A set of options for the interception.</param>
 procedure InterceptCreate(const TargetProc, InterceptProc: Pointer; var TrampoLine: Pointer; const Param: Pointer = nil;
   const Options: TInterceptOptions = DefaultInterceptOptions); overload;
 
 {$IFDEF SUPPORTS_RTTI}
+  /// <summary>
+  ///   Creates a hook for an interface method by its name (requires RTTI).
+  /// </summary>
+  /// <param name="TargetInterface">The interface instance whose method is to be hooked.</param>
+  /// <param name="MethodName">The name of the method to hook.</param>
+  /// <param name="InterceptProc">A pointer to the detour procedure.</param>
+  /// <param name="Param">An optional user-defined pointer.</param>
+  /// <param name="Options">A set of options for the interception.</param>
+  /// <returns>A pointer to the trampoline function.</returns>
 function InterceptCreate(const TargetInterface; const MethodName: String; const InterceptProc: Pointer; const Param: Pointer = nil;
   const Options: TInterceptOptions = DefaultInterceptOptions): Pointer; overload;
 {$ENDIF SUPPORTS_RTTI}
+  /// <summary>
+  ///   Removes a previously created hook.
+  /// </summary>
+  /// <param name="TrampoLine">The trampoline pointer variable that was used to create or store the hook's trampoline.</param>
+  /// <returns>The number of hooks remaining on the target procedure. Returns -1 on failure.</returns>
+  /// <remarks>
+  ///   It's important to pass a pointer to the variable holding the trampoline, e.g., InterceptRemove(@MyTrampoline).
+  /// </remarks>
 function InterceptRemove(const TrampoLine: Pointer): Integer; overload;
 
+  /// <summary>
+  ///   Gets the number of active hooks on a target procedure.
+  /// </summary>
+  /// <param name="TargetProc">A pointer to the target procedure.</param>
+  /// <returns>The number of hooks.</returns>
 function GetHookCount(const TargetProc: Pointer): Integer; overload;
+  /// <summary>
+  ///   Gets the number of active hooks on an interface method by its index.
+  /// </summary>
+  /// <param name="TargetInterface">The interface instance.</param>
+  /// <param name="MethodIndex">The index of the method in the VMT.</param>
+  /// <returns>The number of hooks.</returns>
 function GetHookCount(const TargetInterface; MethodIndex: Integer): Integer; overload;
 {$IFDEF SUPPORTS_RTTI}
+  /// <summary>
+  ///   Gets the number of active hooks on an interface method by its name (requires RTTI).
+  /// </summary>
+  /// <param name="TargetInterface">The interface instance.</param>
+  /// <param name="MethodName">The name of the method.</param>
+  /// <returns>The number of hooks.</returns>
 function GetHookCount(const TargetInterface; const MethodName: String): Integer; overload;
 {$ENDIF SUPPORTS_RTTI}
+  /// <summary>
+  ///   Checks if a target procedure is currently hooked.
+  /// </summary>
+  /// <param name="TargetProc">A pointer to the target procedure.</param>
+  /// <returns>True if the procedure has one or more hooks, False otherwise.</returns>
 function IsHooked(const TargetProc: Pointer): Boolean; overload;
+  /// <summary>
+  ///   Checks if an interface method is currently hooked by its index.
+  /// </summary>
+  /// <param name="TargetInterface">The interface instance.</param>
+  /// <param name="MethodIndex">The index of the method in the VMT.</param>
+  /// <returns>True if the method is hooked, False otherwise.</returns>
 function IsHooked(const TargetInterface; MethodIndex: Integer): Boolean; overload;
 {$IFDEF SUPPORTS_RTTI}
+  /// <summary>
+  ///   Checks if an interface method is currently hooked by its name (requires RTTI).
+  /// </summary>
+  /// <param name="TargetInterface">The interface instance.</param>
+  /// <param name="MethodName">The name of the method.</param>
+  /// <returns>True if the method is hooked, False otherwise.</returns>
 function IsHooked(const TargetInterface; const MethodName: String): Boolean; overload;
 {$ENDIF SUPPORTS_RTTI}
+  /// <summary>
+  ///   Patches an interface's virtual method table (VMT) to redirect a method call.
+  /// </summary>
+  /// <param name="TargetInterface">The interface instance to patch.</param>
+  /// <param name="MethodIndex">The index of the method to patch in the VMT.</param>
+  /// <param name="InterceptProc">A pointer to the new procedure.</param>
+  /// <returns>A trampoline pointer to call the original method.</returns>
+  /// <remarks>
+  ///   This provides a simpler but less robust alternative to InterceptCreate for interfaces. It does not support multiple hooks on the same method.
+  /// </remarks>
 function PatchVt(const TargetInterface; MethodIndex: Integer; InterceptProc: Pointer): Pointer;
+  /// <summary>
+  ///   Removes a patch previously applied by PatchVt.
+  /// </summary>
+  /// <param name="TrampoLine">The trampoline pointer returned by PatchVt.</param>
+  /// <returns>True if the VMT was successfully restored, False otherwise.</returns>
 function UnPatchVt(const TrampoLine: Pointer): Boolean;
 
+  /// <summary>
+  ///   Begins a transaction for applying or removing multiple hooks atomically.
+  /// </summary>
+  /// <param name="Options">Transaction options, e.g., to suspend other threads during the operation.</param>
+  /// <returns>A handle to the transaction, which must be passed to EndTransaction.</returns>
+  /// <remarks>
+  ///   All calls to InterceptCreate and InterceptRemove between BeginTransaction and EndTransaction will be batched.
+  /// </remarks>
 function BeginTransaction(Options: TTransactionOptions = [toSuspendThread]): THandle;
+  /// <summary>
+  ///   Ends a transaction and applies all batched hooking operations.
+  /// </summary>
+  /// <param name="Handle">The transaction handle returned by BeginTransaction.</param>
+  /// <returns>True if the transaction was committed successfully, False otherwise.</returns>
 function EndTransaction(Handle: THandle): Boolean;
 
+  /// <summary>
+  ///   Enters a recursive section for a hook. Call this at the beginning of a detour that might be called recursively.
+  /// </summary>
+  /// <param name="TrampoLine">The trampoline variable for the current hook.</param>
+  /// <param name="MaxRecursionLevel">The maximum depth of recursion allowed. 0 means no limit.</param>
+  /// <returns>True if the recursion level is within the allowed limit, False otherwise.</returns>
+  /// <remarks>
+  ///   The hook must have been created with the ioRecursive option.
+  /// </remarks>
 function EnterRecursiveSection(var TrampoLine; MaxRecursionLevel: NativeInt = 0): Boolean;
+  /// <summary>
+  ///   Exits a recursive section. Call this at the end of a detour that might be called recursively.
+  /// </summary>
+  /// <param name="TrampoLine">The trampoline variable for the current hook.</param>
+  /// <returns>True on success.</returns>
 function ExitRecursiveSection(var TrampoLine): Boolean;
 
+  /// <summary>
+  ///   Retrieves the ID of the thread that created the hook.
+  /// </summary>
+  /// <param name="TrampoLine">The trampoline variable for the hook.</param>
+  /// <returns>The thread ID.</returns>
 function GetCreatorThreadIdFromTrampoline(var TrampoLine): TThreadId;
+  /// <summary>
+  ///   Retrieves the user-defined parameter pointer associated with a hook.
+  /// </summary>
+  /// <param name="TrampoLine">The trampoline variable for the hook.</param>
+  /// <returns>The user-defined pointer passed during InterceptCreate.</returns>
 function GetTrampolineParam(var TrampoLine): Pointer;
 
 {$IFDEF SUPPORTS_GENERICS}
 
 type
+  /// <summary>
+  ///   Generic interface for accessing hook details in a type-safe manner.
+  /// </summary>
+  /// <typeparam name="T">The procedural type of the hooked function.</typeparam>
+  /// <typeparam name="U">The type of the user-defined parameter.</typeparam>
   IIntercept<T, U> = interface(IInterface)
     ['{EECBF3C2-3938-4923-835A-B0A6AD27744D}']
+    /// <summary>Gets the trampoline function to call the original method.</summary>
     function GetTrampoline(): T;
+    /// <summary>Gets the user-defined parameter associated with the hook.</summary>
     function GetParam(): U;
+    /// <summary>Gets the ID of the thread that created the hook.</summary>
     function GetCreatorThreadId(): TThreadId;
+    /// <summary>Gets the options used to create the hook.</summary>
     function GetInterceptOptions(): TInterceptOptions;
+    /// <summary>Enters a recursive section for the hook.</summary>
     function EnterRecursive(MaxRecursionLevel: NativeInt = 0): Boolean;
+    /// <summary>Exits a recursive section for the hook.</summary>
     function ExitRecursive(): Boolean;
 
+    /// <summary>Property to access the trampoline (next hook in chain).</summary>
     property NextHook: T read GetTrampoline;
+    /// <summary>Alias for NextHook.</summary>
     property TrampoLine: T read GetTrampoline; // alias to NextHook
+    /// <summary>Property to access the user-defined parameter.</summary>
     property Param: U read GetParam;
+    /// <summary>Property to access the creator thread ID.</summary>
     property CreatorThreadId: TThreadId read GetCreatorThreadId;
+    /// <summary>Property to access the intercept options.</summary>
     property InterceptOptions: TInterceptOptions read GetInterceptOptions;
   end;
 
   {
     Based on David Millington's original implementation TDetours<T>.
   }
+  /// <summary>
+  ///   Generic class providing a modern, type-safe wrapper for creating and managing hooks.
+  /// </summary>
+  /// <typeparam name="T">The procedural type of the hooked function.</typeparam>
+  /// <typeparam name="U">The type of the user-defined parameter.</typeparam>
   TIntercept<T, U> = class(TInterfacedObject, IIntercept<T, U>)
   private
     FNextHook: T;
@@ -166,6 +351,10 @@ type
     property InterceptOptions: TInterceptOptions read FInterceptOptions;
   end;
 
+  /// <summary>
+  ///   Specialization of TIntercept for when the user-defined parameter is a simple Pointer.
+  /// </summary>
+  /// <typeparam name="T">The procedural type of the hooked function.</typeparam>
   TIntercept<T> = class(TIntercept<T, Pointer>)
   public
     constructor Create(const TargetProc, InterceptProc: T; const AParam: Pointer = nil;
@@ -174,6 +363,9 @@ type
 {$ENDIF SUPPORTS_GENERICS}
 
 type
+  /// <summary>
+  ///   Generic exception type for the DDetours library. Alias for InterceptException.
+  /// </summary>
   DetourException = Exception;
 
 implementation
